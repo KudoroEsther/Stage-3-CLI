@@ -4,7 +4,13 @@ from pathlib import Path
 import httpx
 from rich.console import Console
 
-from insighta_cli.config import DEFAULT_API_URL, clear_credentials, load_credentials, save_credentials
+from insighta_cli.config import (
+    DEFAULT_API_URL,
+    clear_credentials,
+    load_credentials,
+    resolve_api_url,
+    save_credentials,
+)
 
 
 console = Console()
@@ -13,7 +19,8 @@ console = Console()
 class InsightaClient:
     def __init__(self, api_url: str | None = None):
         self.credentials = load_credentials() or {}
-        self.api_url = api_url or self.credentials.get("api_url") or DEFAULT_API_URL
+        configured_url = api_url or self.credentials.get("api_url") or DEFAULT_API_URL
+        self.api_url = resolve_api_url(configured_url)
 
     def is_logged_in(self) -> bool:
         return bool(self.credentials.get("access_token") and self.credentials.get("refresh_token"))
@@ -57,7 +64,7 @@ class InsightaClient:
         payload["user"] = self.credentials.get("user")
         self.save_session(payload)
 
-    def request(self, method: str, path: str, *, params=None, json=None) -> httpx.Response:
+    def request(self, method: str, path: str, *, params=None, json=None, files=None) -> httpx.Response:
         self._refresh_if_needed()
         headers = {
             "Authorization": f"Bearer {self.credentials['access_token']}",
@@ -69,6 +76,7 @@ class InsightaClient:
             headers=headers,
             params=params,
             json=json,
+            files=files,
             timeout=30,
         )
         if response.status_code == 401:
@@ -80,6 +88,7 @@ class InsightaClient:
                 headers=headers,
                 params=params,
                 json=json,
+                files=files,
                 timeout=30,
             )
         return response
@@ -101,3 +110,10 @@ class InsightaClient:
             raise RuntimeError(response.json().get("message", "Download failed"))
         output_path.write_bytes(response.content)
         return output_path
+
+    def upload_file(self, path: str, file_path: Path) -> httpx.Response:
+        # We open the file only for the duration of the request so large uploads
+        # stream from disk instead of being copied into CLI memory first.
+        with file_path.open("rb") as file_obj:
+            files = {"file": (file_path.name, file_obj, "text/csv")}
+            return self.request("POST", path, files=files)

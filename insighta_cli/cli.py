@@ -242,5 +242,18 @@ def export_profiles(
     console.print(f"Saved CSV to {output_path}")
 
 
+@profiles_app.command("upload")
+def upload_profiles(file: Path = typer.Option(..., "--file", exists=True, file_okay=True, dir_okay=False, readable=True)):
+    if file.suffix.lower() != ".csv":
+        raise typer.BadParameter("Only .csv files are supported.")
+
+    client = InsightaClient()
+    with Status("Uploading CSV profiles...", console=console):
+        response = client.upload_file("/api/profiles/upload", file)
+    payload = handle_response(response)
+    render_json(payload)
+
+
+
 def main():
     app()
